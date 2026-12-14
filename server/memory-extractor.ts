@@ -59,9 +59,9 @@ export async function extractTurnMemories(input: {
 
   const skipExtraction = turnEntries.some((entry) => {
     const item = entry.item as { type?: string; name?: string };
-    return (item.type === "tool_call" || item.type === "tool_use")
-      && typeof item.name === "string"
-      && /(?:^|__)bot_(?:mem_upsert|mem_forget|import|create)$/.test(item.name);
+    if ((item.type !== "tool_call" && item.type !== "tool_use") || typeof item.name !== "string") return false;
+    const toolName = item.name.split(/[.:/]/).at(-1) ?? item.name;
+    return /(?:^|__)bot_(?:mem_upsert|mem_forget|import|create)$/.test(toolName);
   });
   if (skipExtraction) return false;
 

@@ -189,7 +189,25 @@ test("memory extractor skips explicit memory and Bot creation tools and processe
   });
   assert.equal(helperRuns, 0);
 
-  for (const toolName of ["bot_import", "bot_create"]) {
+  // Skip when bot already called a host-prefixed memory tool (dot, colon, and slash separators)
+  for (const toolName of ["paseo.bot_mem_upsert", "paseo.bot_mem_forget", "paseo:bot_mem_upsert", "paseo/bot_mem_upsert"]) {
+    await extractTurnMemories({
+      paseo: mockPaseo([
+        { turnId: "t1", item: { type: "user_message", text: "请记住我每周五下午整理周报" } },
+        { turnId: "t1", item: { type: "tool_call", name: toolName } },
+        { turnId: "t1", item: { type: "assistant_message", text: "好的，已记住。" } },
+      ], "{}"),
+      memory,
+      botId: "primary",
+      agentId: "agent-1",
+      workspaceId,
+      cwd: join(root, "bots", "primary", "workspace"),
+      turnId: "t1",
+    });
+    assert.equal(helperRuns, 0, `${toolName} should not trigger extraction`);
+  }
+
+  for (const toolName of ["bot_import", "bot_create", "paseo.bot_import", "paseo.bot_create"]) {
     await extractTurnMemories({
       paseo: mockPaseo([
         { turnId: "create", item: { type: "user_message", text: "Import this template for a new Bot." } },
