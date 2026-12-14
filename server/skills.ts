@@ -223,9 +223,9 @@ export function createSkills(workspace: string, protectedRoot?: string) {
     const path = await locate(input.id);
     const skill = path && await readSkill(path, input.id, dirname(path) === activePath);
     if (!path || !skill) throw new Error("SKILL_NOT_FOUND");
+    if (skill.source !== "bot") throw new Error("SKILL_USER_OWNED");
     let restoredContent: string | undefined;
     if (input.action === "restore") {
-      if (skill.source !== "bot") throw new Error("SKILL_USER_OWNED");
       if (!skill.canRestore) throw new Error("SKILL_NO_HISTORY");
       restoredContent = await readFile(join(backupPath, input.id + ".md"), "utf8");
     }
@@ -286,6 +286,10 @@ export function createSkills(workspace: string, protectedRoot?: string) {
       if (source === "bot" && skill?.source !== "bot") throw new Error("SKILL_USER_OWNED");
       if (!skill?.canRestore) throw new Error("SKILL_NO_HISTORY");
       return rename(join(backupPath, id + ".md"), join(path, "SKILL.md"));
+    }
+    if (source === "bot" && (input.action === "toggle" || input.action === "delete")) {
+      const skill = await readSkill(path, id, dirname(path) === activePath);
+      if (skill?.source !== "bot") throw new Error("SKILL_USER_OWNED");
     }
     if (input.action === "toggle") {
       const directory = input.enabled ? activePath : inactivePath;

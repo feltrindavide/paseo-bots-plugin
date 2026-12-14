@@ -111,6 +111,54 @@ test("Bot edits can be restored and cannot overwrite a user-created Skill", asyn
   assert.equal((await skills.list()).find((item) => item.id === "bot").body, "First");
 });
 
+test("Bot cannot toggle or delete a user-created Skill", async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "paseo-bot-skills-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { createSkills } = await import("../server/skills.ts");
+  const skills = createSkills(join(root, "workspace"));
+  await skills.commitWrite({ id: "me", description: "User", body: "Original" }, "user", true);
+  await assert.rejects(skills.commitManagement({ action: "toggle", id: "me", enabled: false }, "bot"), /SKILL_USER_OWNED/);
+  await assert.rejects(skills.commitManagement({ action: "delete", id: "me" }, "bot"), /SKILL_USER_OWNED/);
+  await assert.rejects(skills.inspectSkillChange({ action: "toggle", id: "me", enabled: false }, "Review Bot"), /SKILL_USER_OWNED/);
+  await assert.rejects(skills.inspectSkillChange({ action: "delete", id: "me" }, "Review Bot"), /SKILL_USER_OWNED/);
+  const [still] = await skills.list();
+  assert.equal(still.id, "me");
+  assert.equal(still.enabled, true);
+  assert.equal(still.source, "user");
+  await skills.commitManagement({ action: "toggle", id: "me", enabled: false }, "user");
+  assert.equal((await skills.list())[0].enabled, false);
+  await skills.commitManagement({ action: "delete", id: "me" }, "user");
+  assert.deepEqual(await skills.list(), []);
+});
+
+test("Bot can inspect, toggle, and delete its own Skill", async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "paseo-bot-skills-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { createSkills } = await import("../server/skills.ts");
+  const skills = createSkills(join(root, "workspace"));
+  await skills.commitWrite({ id: "own", description: "Own", body: "Body" }, "bot", true);
+  assert.equal((await skills.list()).find((item) => item.id === "own").source, "bot");
+
+  const disable = await skills.inspectSkillChange({ action: "toggle", id: "own", enabled: false }, "Review Bot");
+  assert.equal(disable.preview.kind, "skill.manage");
+  assert.equal(disable.preview.action, "disable");
+  assert.equal(disable.preview.skills[0].id, "own");
+  await skills.commitManagement({ action: "toggle", id: "own", enabled: false }, "bot");
+  const disabled = (await skills.list()).find((item) => item.id === "own");
+  assert.equal(disabled.enabled, false);
+  assert.equal(disabled.source, "bot");
+
+  const enable = await skills.inspectSkillChange({ action: "toggle", id: "own", enabled: true }, "Review Bot");
+  assert.equal(enable.preview.action, "enable");
+  await skills.commitManagement({ action: "toggle", id: "own", enabled: true }, "bot");
+  assert.equal((await skills.list()).find((item) => item.id === "own").enabled, true);
+
+  const removal = await skills.inspectSkillChange({ action: "delete", id: "own" }, "Review Bot");
+  assert.equal(removal.preview.action, "delete");
+  await skills.commitManagement({ action: "delete", id: "own" }, "bot");
+  assert.deepEqual(await skills.list(), []);
+});
+
 test("one assistant cannot import a private Skill from another assistant's directory", async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "paseo-bot-skills-")));
   t.after(() => rm(root, { recursive: true, force: true }));
