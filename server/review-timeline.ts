@@ -36,7 +36,7 @@ export function createReviewTimeline(root: Promise<string>) {
     const changes = update(rows);
     for (const row of changes) rows.set(row.id, row);
     try {
-      if (saved) await writeJson(path, [...rows.values()]);
+      if (saved || changes.length > 0) await writeJson(path, [...rows.values()]);
     } catch (error) {
       console.warn("Could not save review receipt", error);
     }

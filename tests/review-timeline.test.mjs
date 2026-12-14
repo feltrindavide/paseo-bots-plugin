@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -72,4 +73,31 @@ test("restore looks past unrelated timeline rows and replaces a stale review", a
   await reviews.publish(chat, { id: "b", name: "B", state: "pending" });
   await reviews.restore(chat);
   assert.deepEqual(sent.slice(2), [sent[0]]);
+});
+
+test("writes rebuilt receipts when the saved file is corrupt", async (t) => {
+  const { createReviewTimeline } = await import("../server/review-timeline.ts");
+  const root = await mkdtemp(join(tmpdir(), "bot-review-corrupt-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const timeline = createReviewTimeline(Promise.resolve(root));
+  const chat = { id: "origin", timeline: {
+    async append() {},
+    async refetch() { return { entries: [] }; },
+  } };
+  const path = join(root, "review-timeline", createHash("sha256").update(chat.id).digest("hex") + ".json");
+  await mkdir(join(root, "review-timeline"), { recursive: true });
+  await writeFile(path, "{ invalid json");
+  await timeline.publish(chat, { id: "draft", name: "Revision", state: "pending" });
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")).map(({ id, state }) => ({ id, state })), [
+    { id: "draft", state: "pending" },
+  ]);
+  await writeFile(path, "not json");
+  await timeline.resolve(chat, "anchor-1", { id: "draft", name: "Revision", state: "confirmed" });
+  const rows = JSON.parse(await readFile(path, "utf8"));
+  assert.deepEqual(rows.map(({ id, state }) => ({ id, state })), [
+    { id: "anchor-1", state: "anchor" },
+    { id: "draft", state: "confirmed" },
+  ]);
+  assert.deepEqual(rows[0].receipts, [{ id: "draft", name: "Revision", state: "confirmed" }]);
+  assert.equal(rows[1].anchorId, "anchor-1");
 });
